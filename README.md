@@ -20,28 +20,30 @@ qsub run_paper_figures.pbs.sh
 The job rebuilds the event tables, runs the notebook and stores the output in the notebook.
 It takes about two minutes and costs under 1 SU.
 The figures go to `figures/` and the log to `logs/`.
-The last notebook cell compares the sample sizes and slopes printed on the figures with the published ones.
+The last notebook cell lists the published and the corrected values side by side.
 
 | Figure | File | Data it reads |
 |---|---|---|
 | 1 | `AWS-map.png` | station coordinates, topography |
 | 2 | `wasko-rep.png` | `pairs_list_*_matched.pkl` |
 | 3 | `lochbihler-rep.png` | snapshot radar objects, `Guage_data_macthed_Tdew_3hr.pkl` |
-| 4 | `common.png` | `paper_events` |
-| 5 | `common_props.png` | `paper_events` |
-| 6 | `area_range.png` | `paper_events` |
-| 7 | `cases.png` | `paper_events`, two radar hours |
+| 4 | `common.png` | `corrected_events` |
+| 5 | `common_props.png` | `corrected_events` |
+| 6 | `area_range.png` | `corrected_events` |
+| 7 | `cases.png` | `corrected_events`, two radar hours |
 
 ## Code
 
 | File | Purpose |
 |---|---|
 | `Paper_Figures.ipynb` | Makes the seven figures. |
-| `build_common_events.py` | Makes the event tables for Figures 4 to 7 from the saved 2024 tables. |
+| `build_common_events.py` | Makes the event tables for Figures 4 to 7 from the corrected tables. |
 | `run_paper_figures.pbs.sh` | Runs the two files above as a batch job. |
 | `preprocessing/config.py` | All data paths and the settings that affect the results. |
 | `preprocessing/data_loader.py` | Reads the inputs and builds the gauge, radar and object tables. |
 | `preprocessing/rebuild.py` | Rebuilds the intermediate tables from the raw inputs. |
+| `rebuild_tables.pbs.sh` | Rebuilds the corrected tables as a batch job. |
+| `tools/extract_hourly_objects.py` | Finds the storms at the radar edge and the storm over each gauge. |
 | `tools/extract_case_maps.py` | Cut the two Figure 7 hours out of the tracked radar maps. Already run. |
 
 To use another data location, set `SCALLING_DATA_DIR` before starting Python.
@@ -51,48 +53,42 @@ To use another data location, set `SCALLING_DATA_DIR` before starting Python.
 | Folder | Content |
 |---|---|
 | `inputs/` | Gauge records, radar pixel series, radar objects, topography and map outlines. |
-| `original_pkl_files/` | Tables saved from the 2024 notebook. The figures read these. |
+| `corrected_pkl_files/` | Tables rebuilt with the corrections below. The figures read these. |
+| `original_pkl_files/` | Tables saved from the 2024 notebook, behind the published figures. |
 | `intermediate_pkl_files/` | The same tables as regenerated in October 2025. Not used by the figures. |
-| `paper_events/` | Event tables for Figures 4 to 7, made by `build_common_events.py`. |
+| `corrected_events/` | Event tables for Figures 4 to 7, made by `build_common_events.py`. |
+| `paper_events/` | The same tables behind the published figures. |
 | `source_manifest.tsv` | Where each file came from. |
 
 The two table sets differ only in the storm temperatures, for the reason given in the first point below.
 
-## Things to know about the published results
+## Corrections to the published analysis
 
-The figure code reproduces the manuscript, including three behaviours of the 2024 analysis that are worth checking.
+The first commit of this repository reproduces the published figures. Later versions correct these errors:
 
-1. **Station 0 never supplies a storm temperature.** A column rename in the 2024 code starts at station 1,
-   so about 3% of storm objects have no matched temperature. The October 2025 code matched all 29 stations.
-   `MATCH_STATION_0` in `preprocessing/config.py` switches between the two. With all stations matched,
-   the sample sizes of Figure 4(a) change from 8291 and 8117 to 8519 and 8347, and the Object-Tair slope
-   changes from -0.21 %/deg (p = 0.24) to -0.37 %/deg (p = 0.03).
-2. **Gauge files are loaded in a shuffled order.** The 2024 code listed `Data_00.ftr` to `Data_28.ftr`
-   without sorting, so the gauge record at each list position belongs to a different station than the
-   coordinates and radar pixel at that position. `GAUGE_FILE_ORDER` keeps the order of the saved tables.
-   The evidence is the first and last dates of the records, which match the opening years of the stations
-   by file number and not by list position.
-3. **Figure 5 row labels are swapped.** The top row, labelled "Surface air temperature", shows the events
-   matched with dew point, and the bottom row the events matched with air temperature.
+1. **Figure 4** used the logarithm of the square root of RE, which halved the point-based slopes. It now uses ln(RE).
+2. **Gauge files** were read in an unsorted order, so 27 of 29 records had another station's coordinates. With the right
+   order, mean temperature and station height correlate at -0.97, against -0.23 before.
+3. **Station 0** never supplied a storm temperature. All 29 stations are now matched.
+4. **Simultaneous rain fields** were merged column by column. Each hour now keeps one whole field, the one with the largest RE.
+5. **Figure 3** read the boundary-storm lists of seasons 0 and 3 the wrong way round.
+6. **Storms at the radar edge** stayed in the hourly tables. They are now left out in the hours when they reach the edge.
+7. **Common events** used the largest storm in the radar view. They now use the storm over the central station in that hour.
+8. **Storm-to-gauge distances** compared east-west storm positions with north-south gauge positions. The axes now match.
 
-Figure 3 removes storms that touch the radar boundary. `CONNECTED_FILE_ORDER` keeps the file order of the
-saved run, in which the files for seasons 0 and 3 are exchanged, so boundary storms are removed only in
-seasons 1 and 2.
+Not changed yet:
+
+- Figure 5: the two row labels are swapped, and each set is ranked against the storms of the other temperature.
+- Figure 3(b): the quantile regression selects the warmest storms for their intensity, not the most intense for their
+  temperature. The title says warm season, but the panel uses all seasons.
+- Figure 4: bars count as significant up to p = 0.06.
+- Gauges at the same site (1, 6, 12, 13, 14 at Nowra; 3 and 10; 5 and 20) count as separate stations.
 
 ## Rebuilding the tables from the raw inputs
 
 ```bash
-python -m preprocessing.rebuild --output-dir /scratch/er4/$USER/scalling_rebuild
+qsub rebuild_tables.pbs.sh
+qsub run_paper_figures.pbs.sh      # after the first job has finished
 ```
 
-The stages are `precipitation`, `pairs`, `temperatures` and `objects`. Each one reads the output of the
-previous stage from the output folder. The full run takes about 25 minutes, uses 46 GB of memory and
-costs about 13 SU, so it needs a batch job with 64 GB.
-
-The figures do not need this step, because they read the saved 2024 tables. It was run once in
-December 2026 to check the code: of the 45 rebuilt tables that have a counterpart in
-`original_pkl_files/`, 44 hold the same values and one differs in a single storm.
-In `Radar_data_obj_3d_matched_hr_all_01mmhr_Tair.pkl` the 2024 file stores station distances
-with 32-bit precision, so one storm of about 255,000 that lies equally far from two stations takes its
-temperature from the other station. `loch_list`, `wasko_list` and `loch_wasko_list` are not part of the
-rebuild; `build_common_events.py` makes them.
+The first run also reads the hourly radar maps on w40 (363 GB) and saves what it needs in `inputs/hourly_06_maps/`.

@@ -16,11 +16,10 @@ from datetime import datetime
 from netCDF4 import Dataset
 
 if __package__:
-    from .config import INPUTS, GAUGE_FILE_ORDER, CONNECTED_FILE_ORDER, MATCH_STATION_0, get_data_paths, get_station_config
+    from .config import INPUTS, get_data_paths, get_station_config
 else:
-    from config import INPUTS, GAUGE_FILE_ORDER, CONNECTED_FILE_ORDER, MATCH_STATION_0, get_data_paths, get_station_config
+    from config import INPUTS, get_data_paths, get_station_config
 
-STATION_0_OFFSET = 0 if MATCH_STATION_0 else 1
 
 
 def load_aws_station_info():
@@ -38,10 +37,10 @@ def load_aws_station_info():
 
 
 def load_all_feather_files():
-    """Reproduce the input order of the notebook run used for the saved pairs."""
+    """Read the gauge records in station order, so that record i belongs to station i."""
     directory = get_data_paths()['feather_files_dir']
     data = []
-    for i in GAUGE_FILE_ORDER:
+    for i in range(29):
         frame = pd.read_feather(directory / f'Data_{i:02d}.ftr')
         frame.set_index(frame.DateTime, inplace=True)
         data.append(frame)
@@ -2718,17 +2717,25 @@ def load_radar_data_obj():
     return _seasonal_frames('SydneyRadar/Thunderstorm_properties1_ftr', 'Radar_data_obj')
 
 
+def _without_edge_objects(seasons):
+    """Leave out objects in the hours when they reach the edge of the radar view and are not fully seen."""
+    edge = pd.read_feather(INPUTS / 'hourly_06_maps' / 'edge_objects.ftr')
+    edge = pd.MultiIndex.from_frame(edge[['datetime', 'label']])
+    return [frame[~pd.MultiIndex.from_arrays([frame.index, frame.label.astype('int64')]).isin(edge)]
+            for frame in seasons]
+
+
 def load_connected_objs():
     """Read the identifiers of storms touching the radar boundary."""
     objects = []
-    for number in CONNECTED_FILE_ORDER:
+    for number in range(4):
         with Dataset(INPUTS / 'connected_obj' / f'{number}.nc', 'r') as file:
             objects.append(file.variables['Area'][:].data)
     return objects
 
 
 def load_radar_data_obj_hr_all_06mmhr():
-    return _seasonal_frames('hourly_06', 'Radar_data_obj_hr_all_06mmhr')
+    return _without_edge_objects(_seasonal_frames('hourly_06', 'Radar_data_obj_hr_all_06mmhr'))
 
 
 def load_radar_data_obj_hr_all_01mmhr():
@@ -3163,13 +3170,11 @@ def create_radar_3d_matched_06mmhr_tair(Radar_data_obj_hr_all_06mmhr, Guage_data
             D_array_name.append('D'+str(st))
             T_array_name.append('T'+str(st))
         Radar_data_st_matched_temp=pd.DataFrame()
-        #### for just removing touching objects
         df=Radar_data_obj_hr_all_06mmhr[s].copy()
-        #### for removing touching storms
-        # df=Radar_data_obj[s][Radar_data_obj[s]['label'].isin(connected_objs[s])]
 
         for st in range(len(selected_stations)):
-              df['D'+str(st)]=calc_distance(np.asarray(df.Centroid_X),np.asarray(df.Centroid_Y),xloc_list[st],yloc_list[st])
+              # Centroid_X counts pixels eastward, as yloc does; xloc counts northward.
+              df['D'+str(st)]=calc_distance(np.asarray(df.Centroid_X),np.asarray(df.Centroid_Y),yloc_list[st],xloc_list[st])
               if len(Guage_data_macthed[s][st])>0:
                   df['T'+str(st)]=Guage_data_macthed[s][st]
               else:
@@ -3207,8 +3212,7 @@ def create_radar_3d_matched_06mmhr_tair(Radar_data_obj_hr_all_06mmhr, Guage_data
         for c in D_array_name:
             D_mask[c]=D_mask[c].where(D_mask[c]==D_mask['d_match'])  # keep the nearest station only
 
-        # The paper renamed D1..D29, so station 0 never supplied t_match.
-        for st in range(STATION_0_OFFSET, len(selected_stations) + STATION_0_OFFSET):
+        for st in range(len(selected_stations)):
             D_mask=D_mask.rename(columns={'D'+str(st): 'T'+str(st)})
         D_mask[D_mask.notna()]=1
         T_mask=df_selected[T_array_name].copy()
@@ -3241,13 +3245,11 @@ def create_radar_3d_matched_01mmhr_tair(Radar_data_obj_hr_all_01mmhr, Guage_data
             D_array_name.append('D'+str(st))
             T_array_name.append('T'+str(st))
         Radar_data_st_matched_temp=pd.DataFrame()
-        #### for just removing touching objects
         df=Radar_data_obj_hr_all_01mmhr[s].copy()
-        #### for removing touching storms
-        # df=Radar_data_obj[s][Radar_data_obj[s]['label'].isin(connected_objs[s])]
 
         for st in range(len(selected_stations)):
-              df['D'+str(st)]=calc_distance(np.asarray(df.Centroid_X),np.asarray(df.Centroid_Y),xloc_list[st],yloc_list[st])
+              # Centroid_X counts pixels eastward, as yloc does; xloc counts northward.
+              df['D'+str(st)]=calc_distance(np.asarray(df.Centroid_X),np.asarray(df.Centroid_Y),yloc_list[st],xloc_list[st])
               if len(Guage_data_macthed[s][st])>0:
                   df['T'+str(st)]=Guage_data_macthed[s][st]
               else:
@@ -3285,8 +3287,7 @@ def create_radar_3d_matched_01mmhr_tair(Radar_data_obj_hr_all_01mmhr, Guage_data
         for c in D_array_name:
             D_mask[c]=D_mask[c].where(D_mask[c]==D_mask['d_match'])  # keep the nearest station only
 
-        # The paper renamed D1..D29, so station 0 never supplied t_match.
-        for st in range(STATION_0_OFFSET, len(selected_stations) + STATION_0_OFFSET):
+        for st in range(len(selected_stations)):
             D_mask=D_mask.rename(columns={'D'+str(st): 'T'+str(st)})
         D_mask[D_mask.notna()]=1
         T_mask=df_selected[T_array_name].copy()
@@ -3319,13 +3320,11 @@ def create_radar_3d_matched_06mmhr_tdew(Radar_data_obj_hr_all_06mmhr, Guage_data
             D_array_name.append('D'+str(st))
             T_array_name.append('T'+str(st))
         Radar_data_st_matched_temp=pd.DataFrame()
-        #### for just removing touching objects
         df=Radar_data_obj_hr_all_06mmhr[s].copy()
-        #### for removing touching storms
-        # df=Radar_data_obj[s][Radar_data_obj[s]['label'].isin(connected_objs[s])]
 
         for st in range(len(selected_stations)):
-              df['D'+str(st)]=calc_distance(np.asarray(df.Centroid_X),np.asarray(df.Centroid_Y),xloc_list[st],yloc_list[st])
+              # Centroid_X counts pixels eastward, as yloc does; xloc counts northward.
+              df['D'+str(st)]=calc_distance(np.asarray(df.Centroid_X),np.asarray(df.Centroid_Y),yloc_list[st],xloc_list[st])
               if len(Guage_data_macthed[s][st])>0:
                   df['T'+str(st)]=Guage_data_macthed[s][st]
               else:
@@ -3363,8 +3362,7 @@ def create_radar_3d_matched_06mmhr_tdew(Radar_data_obj_hr_all_06mmhr, Guage_data
         for c in D_array_name:
             D_mask[c]=D_mask[c].where(D_mask[c]==D_mask['d_match'])  # keep the nearest station only
 
-        # The paper renamed D1..D29, so station 0 never supplied t_match.
-        for st in range(STATION_0_OFFSET, len(selected_stations) + STATION_0_OFFSET):
+        for st in range(len(selected_stations)):
             D_mask=D_mask.rename(columns={'D'+str(st): 'T'+str(st)})
         D_mask[D_mask.notna()]=1
         T_mask=df_selected[T_array_name].copy()
@@ -3397,13 +3395,11 @@ def create_radar_3d_matched_01mmhr_tdew(Radar_data_obj_hr_all_01mmhr, Guage_data
             D_array_name.append('D'+str(st))
             T_array_name.append('T'+str(st))
         Radar_data_st_matched_temp=pd.DataFrame()
-        #### for just removing touching objects
         df=Radar_data_obj_hr_all_01mmhr[s].copy()
-        #### for removing touching storms
-        # df=Radar_data_obj[s][Radar_data_obj[s]['label'].isin(connected_objs[s])]
 
         for st in range(len(selected_stations)):
-              df['D'+str(st)]=calc_distance(np.asarray(df.Centroid_X),np.asarray(df.Centroid_Y),xloc_list[st],yloc_list[st])
+              # Centroid_X counts pixels eastward, as yloc does; xloc counts northward.
+              df['D'+str(st)]=calc_distance(np.asarray(df.Centroid_X),np.asarray(df.Centroid_Y),yloc_list[st],xloc_list[st])
               if len(Guage_data_macthed[s][st])>0:
                   df['T'+str(st)]=Guage_data_macthed[s][st]
               else:
@@ -3441,8 +3437,7 @@ def create_radar_3d_matched_01mmhr_tdew(Radar_data_obj_hr_all_01mmhr, Guage_data
         for c in D_array_name:
             D_mask[c]=D_mask[c].where(D_mask[c]==D_mask['d_match'])  # keep the nearest station only
 
-        # The paper renamed D1..D29, so station 0 never supplied t_match.
-        for st in range(STATION_0_OFFSET, len(selected_stations) + STATION_0_OFFSET):
+        for st in range(len(selected_stations)):
             D_mask=D_mask.rename(columns={'D'+str(st): 'T'+str(st)})
         D_mask[D_mask.notna()]=1
         T_mask=df_selected[T_array_name].copy()

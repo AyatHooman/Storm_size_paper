@@ -98,10 +98,15 @@ trend appears, and size definition affects how strong it is.
    temperature: −1.1 [−2.2, 0.0] % per °C, p = 0.05. That is still far from the −5.6 of the intense events.
 4. **The correlation in Figure 7a is significant.** The text says it is not.
 5. **The paired object may be the wrong one.** The text says the object contains the central station. The code takes
-   the largest object in the radar view. In 647 of 1449 events (45%) the station lies beyond the object's longest
-   half-axis, so it is probably outside. RE and √A correlate at 0.31 in the other events and at 0.09 in these.
+   the largest object in the radar view. In 371 of 1449 events (26%) the station lies beyond the object's longest
+   half-axis, so it is probably outside. RE and √A correlate at 0.34 in the other events and at −0.05 in these.
+   (An earlier version of this report gave 45%, because it used the published axis order described in point 7.)
 6. **Figure 4b gives the two metrics different temperatures:** the gauge nearest the object for area, the central
    gauge for RE. They differ by 2.0 °C (Tair) and 1.6 °C (Tdew) on average.
+7. **Storm-to-gauge distances cross the two axes.** The published code compares the east-west position of the storm with
+   the north-south position of the gauge, so the nearest gauge, its distance and its temperature are often wrong.
+
+The numbers in this report describe the published tables. The corrected tables and figures are described in the main README.
 
 ## Methods and limits
 

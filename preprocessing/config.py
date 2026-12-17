@@ -6,28 +6,17 @@ import numpy as np
 
 DATA_ROOT = Path(os.getenv('SCALLING_DATA_DIR', '/g/data/er4/ha4780/Data/Scalling_paper')).expanduser().resolve()
 INPUTS = DATA_ROOT / 'inputs'
-# Pickles saved from the 2024 notebook. These reproduce the published figures.
-PAPER_PKL = DATA_ROOT / 'original_pkl_files'
 # Pickles regenerated in October 2025 by the reorganised preprocessing.
 INTERMEDIATE = DATA_ROOT / 'intermediate_pkl_files'
-# Event tables for Figures 4-7, written by build_common_events.py.
-PAPER_EVENTS = DATA_ROOT / 'paper_events'
+# Corrected tables, written by preprocessing/rebuild.py, and the event tables for Figures 4-7,
+# written by build_common_events.py.
+PAPER_PKL = DATA_ROOT / 'corrected_pkl_files'
+PAPER_EVENTS = DATA_ROOT / 'corrected_events'
+# The tables behind the published figures.
+PUBLISHED_PKL = DATA_ROOT / 'original_pkl_files'
+PUBLISHED_EVENTS = DATA_ROOT / 'paper_events'
 CARTOPY_DIR = INPUTS / 'cartopy'
 FIGURES = Path(__file__).resolve().parents[1] / 'figures'
-
-# The paper never matched station 0's temperature to a storm object, which
-# leaves about 3% of objects without t_match. True matches all 29 stations,
-# as the October 2025 code did, and changes Figures 4-6.
-MATCH_STATION_0 = False
-
-# The original code listed these files without sorting, so the order depended
-# on the filesystem. Both tuples keep the order of the saved tables, which is
-# what the paper used. Position i holds file GAUGE_FILE_ORDER[i], so the gauge
-# record at a position is not the station whose coordinates sit there, and
-# seasons 0 and 3 read each other's boundary-storm file. Sorted order,
-# tuple(range(29)) and (0, 1, 2, 3), pairs them correctly but changes the results.
-GAUGE_FILE_ORDER = (2, 0, 12, 5, 15, 8, 24, 7, 20, 17, 1, 23, 3, 18, 28, 14, 16, 9, 4, 6, 26, 13, 25, 19, 27, 11, 21, 10, 22)
-CONNECTED_FILE_ORDER = (3, 1, 2, 0)
 
 # Station information and selection
 STATIONS = {

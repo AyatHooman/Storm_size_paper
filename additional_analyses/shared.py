@@ -16,7 +16,7 @@ import statsmodels.formula.api as smf
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from preprocessing.config import PAPER_EVENTS, PAPER_PKL
+from preprocessing.config import PUBLISHED_EVENTS as PAPER_EVENTS, PUBLISHED_PKL as PAPER_PKL
 
 DATA, FIGURES, RESULTS = HERE / 'data', HERE / 'figures', HERE / 'results'
 SEED = 20261217

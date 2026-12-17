@@ -237,8 +237,8 @@ def event_definition_checks(tables):
         rows += [dict(sample=f'Figure 4b, {k}', check='events whose two metrics had different temperatures in the paper', value=int((dt > 1e-6).sum()), n=len(b)),
                  dict(sample=f'Figure 4b, {k}', check='mean absolute difference between the two temperatures (degC)', value=dt.mean(), n=len(b))]
     ev = tables['Tdew'][tables['Tdew'].fig7a]
-    all_d = np.hypot(ev.Centroid_X.values[:, None] - xloc, ev.Centroid_Y.values[:, None] - yloc)
-    assert (np.abs(all_d - ev.d_match.values[:, None]).min(axis=1) < 0.01).all()      # coordinates as in the paper's code
+    # Centroid_X and yloc count pixels eastward, Centroid_Y and xloc northward. The published tables crossed them.
+    all_d = np.hypot(ev.Centroid_X.values[:, None] - yloc, ev.Centroid_Y.values[:, None] - xloc)
     d = all_d[np.arange(len(ev)), ev.RE_station]
     outside = d > np.sqrt(ev.area / (np.pi * ev.aspectratio)).values                  # beyond the longest half-axis of the ellipse
     r = [stats.pearsonr(ev.sqrt_area[m], ev.RE[m]) for m in (~outside, outside)]

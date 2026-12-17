@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 import pandas as pd
 
 from . import data_loader as loader
-from .config import INTERMEDIATE
+from .config import PAPER_PKL
 
 
 def precipitation(read, save):
@@ -112,7 +112,7 @@ STAGES = {
 }
 
 
-def rebuild(stage="all", output_dir=INTERMEDIATE, overwrite=False):
+def rebuild(stage="all", output_dir=PAPER_PKL, overwrite=False):
     """Save completed stages without modifying existing files unless requested."""
     output_dir = Path(output_dir)
     output_dir.mkdir(exist_ok=True, parents=True)
@@ -140,7 +140,7 @@ def rebuild(stage="all", output_dir=INTERMEDIATE, overwrite=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stage", choices=["all", *STAGES], default="all")
-    parser.add_argument("--output-dir", type=Path, default=INTERMEDIATE,
+    parser.add_argument("--output-dir", type=Path, default=PAPER_PKL,
                         help="Directory for all stages. Use a fresh path for a separate rebuild.")
     parser.add_argument("--overwrite", action="store_true", help="Replace existing intermediates.")
     args = parser.parse_args()
