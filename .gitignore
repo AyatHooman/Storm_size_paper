@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+logs/
+# data and generated outputs stay out of the repository
+figures/
+additional_analyses/data/
+additional_analyses/results/
+additional_analyses/figures/
+figures_before_fixes/
