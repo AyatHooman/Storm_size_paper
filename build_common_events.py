@@ -13,9 +13,10 @@ import pandas as pd
 
 from preprocessing import data_loader
 from preprocessing.config import INPUTS, PAPER_EVENTS, PAPER_PKL
+from preprocessing.rebuild import nearest_temperature
 
 TEMPERATURES = ("Tdew", "Tair")
-TABLES = ("rad_all", "loch_list", "wasko_list", "wasko_list_unique_date", "loch_wasko_list")
+TABLES = ("rad_all", "wasko_list", "wasko_list_unique_date", "loch_wasko_list")
 
 
 def percentile_rank(reference, values):
@@ -34,52 +35,24 @@ def object_tables(source, temperature):
     seasons = pd.read_pickle(source / f"Radar_data_obj_3d_matched_hr_all_06mmhr_{temperature}.pkl")
     if len(seasons) != 4:
         raise ValueError(f"Expected four seasons for {temperature}, got {len(seasons)}")
-    # The station distances and temperatures have already been matched.
-    station_columns = [f"{prefix}{i}" for i in range(29) for prefix in ("D", "T")]
-    objects = pd.concat([season.drop(columns=station_columns).reset_index() for season in seasons])
-    all_objects = objects.reset_index(drop=True)
-    # Cell 134 filters the all-object dew-point population only. The common
-    # events are matched from the full seasonal data in cell 149.
+    all_objects = pd.concat([season.reset_index() for season in seasons], ignore_index=True)
+    # A few dew points are far too low to be real.
     if temperature == "Tdew":
         all_objects = all_objects.loc[all_objects.t_match > -20].copy()
     for column in ("area", "Ismax"):
         all_objects[f"{column}_percentile"] = percentile_rank(all_objects[column], all_objects[column])
     # SON=0, DJF=1, MAM=2, JJA=3.
     all_objects["season"] = (all_objects.DateTime.dt.month % 12 // 3 + 1) % 4
-    return all_objects, objects
+    return all_objects
 
 
 def point_tables(source, temperature):
     pairs = pd.read_pickle(source / f"pairs_list_radar_{temperature}_masked.pkl")
-    fields = ["max_precip", "temp_moment", "temp", "RE"]
-    # Use each station's datetime index, as in cells 149 and 160.
-    points = pd.concat([
-        frame[fields].assign(station=i).reset_index()
-        for i, frame in enumerate(pairs) if len(frame)
-    ])
-    points = points.loc[points.temp.notna()].copy()
+    points = pd.concat([frame.assign(station=i).reset_index() for i, frame in enumerate(pairs) if len(frame)])
+    points = points[points.temp.notna()].reset_index(drop=True)
     # Keep one whole field per hour, so that size, temperature, peak rain and station belong together.
-    points = points.reset_index(drop=True)
     unique = points.loc[points.groupby("DateTime").RE.idxmax()].set_index("DateTime").sort_index()
     return points, unique
-
-
-def nearest_temperature(source, temperature, events):
-    """Distance and 24-hour temperature of the gauge nearest to each object that has a temperature."""
-    seasons = pd.read_pickle(source / f"Guage_data_macthed_{temperature}24hrave_nhr_all_hr_06mmhr.pkl")
-    # xloc counts pixels northward and yloc eastward, as Centroid_Y and Centroid_X do.
-    xloc, yloc = (np.asarray(pd.read_pickle(source / f"{v}loc_list.pkl"), float) for v in "xy")
-    values = np.full((len(events), len(xloc)), np.nan)
-    for station in range(len(xloc)):
-        series = [season[station]["Temp 0hr"] for season in seasons if len(season[station])]
-        if series:
-            series = pd.concat(series)
-            values[:, station] = series[~series.index.duplicated()].reindex(events.DateTime)
-    distance = np.hypot(events.Centroid_X.values[:, None] - yloc, events.Centroid_Y.values[:, None] - xloc)
-    distance = np.where(np.isnan(values), np.inf, distance)
-    nearest = distance.argmin(axis=1)
-    row = np.arange(len(events))
-    return np.where(np.isfinite(distance[row, nearest]), distance[row, nearest], np.nan), values[row, nearest]
 
 
 def match_events(source, temperature, unique):
@@ -94,7 +67,9 @@ def match_events(source, temperature, unique):
     common = events.merge(hourly.astype({"label": "int64"}), on=["DateTime", "label"], how="inner")
     print(f"{temperature}: {len(events):,} fields, {int(found.sum()):,} with an object over the central station, "
           f"{len(common):,} with that object fully seen")
-    common["d_match"], common["t_match"] = nearest_temperature(source, temperature, common)
+    means = pd.read_pickle(source / f"{temperature}_24h_mean.pkl").reindex(common.DateTime).to_numpy()
+    x, y = (np.asarray(pd.read_pickle(source / f"{v}loc_list.pkl"), float) for v in "xy")
+    common["d_match"], common["t_match"] = nearest_temperature(common, means, x, y)
     common = common[(common.Iave > 0) & (common.d_match < 60)].set_index("DateTime").sort_index()
     common = common.rename(columns={"temp": "t_match_gauge", "max_precip": "pmax_gauge", "station": "central_station"})
     common["sqrt_area"] = np.sqrt(common.area)
@@ -104,23 +79,21 @@ def match_events(source, temperature, unique):
 
 
 def build_tables(source):
-    """Build five lists from the two radar-object and two point-pair files."""
+    """Build the four lists from the storm and point-event tables."""
     tables = {name: [] for name in TABLES}
     for temperature in TEMPERATURES:
-        all_objects, objects = object_tables(source, temperature)
+        all_objects = object_tables(source, temperature)
         points, unique = point_tables(source, temperature)
         common = match_events(source, temperature, unique)
         tables["rad_all"].append(all_objects)
-        tables["loch_list"].append(objects)
         tables["wasko_list"].append(points)
         tables["wasko_list_unique_date"].append(unique)
         tables["loch_wasko_list"].append(common)
         print(f"{temperature} — {len(all_objects):,} all objects, {len(points):,} point events, "
               f"{len(common):,} common events")
 
-    # Figure 5, cell 166. The historical lists used opposite orders.
-    # Common Tdew events were ranked against all Tair objects and vice versa.
-    for common, reference in zip(tables["loch_wasko_list"], reversed(tables["rad_all"])):
+    # Figure 5 ranks the storms of the common events among all storms with the same temperature.
+    for common, reference in zip(tables["loch_wasko_list"], tables["rad_all"]):
         for column in ("area", "Ismax"):
             common[f"{column}_percentile"] = percentile_rank(reference[column], common[column])
     return tables
@@ -131,7 +104,7 @@ def main():
     parser.add_argument("--input-dir", type=Path, default=PAPER_PKL,
                         help="Directory with matched radar and masked point-pair files.")
     parser.add_argument("--output-dir", type=Path, default=PAPER_EVENTS,
-                        help="Directory for the five derived paper tables.")
+                        help="Directory for the event tables.")
     parser.add_argument("--overwrite", action="store_true", help="Replace existing derived tables.")
     args = parser.parse_args()
     output = args.output_dir

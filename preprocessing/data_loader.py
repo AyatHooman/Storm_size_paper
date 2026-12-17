@@ -8,6 +8,8 @@ This module contains functions to load various data sources including:
 - Topographic data
 """
 
+from concurrent.futures import ThreadPoolExecutor
+
 import pandas as pd
 import numpy as np
 import xarray as xr
@@ -36,15 +38,16 @@ def load_aws_station_info():
     return Data, st_lat, st_lon
 
 
-def load_all_feather_files():
+def load_all_feather_files(columns=None):
     """Read the gauge records in station order, so that record i belongs to station i."""
     directory = get_data_paths()['feather_files_dir']
-    data = []
-    for i in range(29):
-        frame = pd.read_feather(directory / f'Data_{i:02d}.ftr')
-        frame.set_index(frame.DateTime, inplace=True)
-        data.append(frame)
-    return data
+
+    def read(i):
+        frame = pd.read_feather(directory / f'Data_{i:02d}.ftr', columns=columns)
+        return frame.set_index(frame.DateTime)
+
+    with ThreadPoolExecutor(8) as threads:
+        return list(threads.map(read, range(29)))
 
 
 def load_topographic_data():
@@ -57,6 +60,7 @@ def find_radar_pixel_locations(st_lat, st_lon, selected_stations):
     """Find the closest radar pixels using the original maximum coordinate difference."""
     samplefile = get_data_paths()['radar_sample_file']
     with xr.open_dataset(samplefile) as ds:
+        ds = ds[['longitude', 'latitude']].load()
         xloc_list, yloc_list = [], []
         for s in range(len(selected_stations)):
             c = np.maximum(np.abs(ds.longitude-st_lon[s]), np.abs(ds.latitude-st_lat[s]))
@@ -2725,13 +2729,17 @@ def _without_edge_objects(seasons):
             for frame in seasons]
 
 
-def load_connected_objs():
-    """Read the identifiers of storms touching the radar boundary."""
-    objects = []
-    for number in range(4):
-        with Dataset(INPUTS / 'connected_obj' / f'{number}.nc', 'r') as file:
-            objects.append(file.variables['Area'][:].data)
-    return objects
+def load_storms_inside_view():
+    """Read the labels of the storms that stay inside the radar view, per season.
+
+    The original files are called connected_obj. They hold the storms that never touch the edge of the radar view,
+    and neither does any storm that they merge with or split from.
+    """
+    labels = []
+    for season in range(4):
+        with Dataset(INPUTS / 'connected_obj' / f'{season}.nc', 'r') as file:
+            labels.append(file.variables['Area'][:].data)
+    return labels
 
 
 def load_radar_data_obj_hr_all_06mmhr():

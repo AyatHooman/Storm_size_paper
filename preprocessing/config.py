@@ -1,4 +1,4 @@
-"""File locations and the historical input order for the paper."""
+"""File locations for the paper."""
 import os
 from pathlib import Path
 
@@ -8,15 +8,19 @@ DATA_ROOT = Path(os.getenv('SCALLING_DATA_DIR', '/g/data/er4/ha4780/Data/Scallin
 INPUTS = DATA_ROOT / 'inputs'
 # Pickles regenerated in October 2025 by the reorganised preprocessing.
 INTERMEDIATE = DATA_ROOT / 'intermediate_pkl_files'
+# Set the environment variable ONE_GAUGE_PER_SITE=1 to count gauges within 3 km of each other as one station.
+# The tables and figures of that version go to separate folders.
+ONE_GAUGE_PER_SITE = bool(os.getenv('ONE_GAUGE_PER_SITE'))
+VERSION = '_one_gauge_per_site' if ONE_GAUGE_PER_SITE else ''
 # Corrected tables, written by preprocessing/rebuild.py, and the event tables for Figures 4-7,
 # written by build_common_events.py.
-PAPER_PKL = DATA_ROOT / 'corrected_pkl_files'
-PAPER_EVENTS = DATA_ROOT / 'corrected_events'
+PAPER_PKL = DATA_ROOT / f'corrected_pkl_files{VERSION}'
+PAPER_EVENTS = DATA_ROOT / f'corrected_events{VERSION}'
 # The tables behind the published figures.
 PUBLISHED_PKL = DATA_ROOT / 'original_pkl_files'
 PUBLISHED_EVENTS = DATA_ROOT / 'paper_events'
 CARTOPY_DIR = INPUTS / 'cartopy'
-FIGURES = Path(__file__).resolve().parents[1] / 'figures'
+FIGURES = Path(__file__).resolve().parents[1] / f'figures{VERSION}'
 
 # Station information and selection
 STATIONS = {
@@ -35,10 +39,14 @@ STATIONS['selected_stations_index_for_map_only'] = (np.asarray(STATIONS['selecte
 # The analysis loads all 29 station records. Only the map uses the subset.
 STATIONS['selected_stations'] = STATIONS['all_stations']
 
+# Gauges left out of the rain fields. Record 20 is gauge 5 again (068228), from an earlier data delivery.
+# The others stand next to another gauge: four at Nowra (by gauge 1) and one at Port Kembla (by gauge 10).
+LEFT_OUT = (20, 3, 6, 12, 13, 14) if ONE_GAUGE_PER_SITE else (20,)
+
 DATA_PATHS = {
     'aws_info_file': INPUTS / 'Gauge' / 'stations.csv',
     'clutter_dates': INPUTS / 'SydneyRadar' / 'Clutter_dates',
-    'radar_pixels_base': INPUTS / 'Gauge' / 'radar_pixels_ftr' / 'radar_station_',
+    'radar_pixels_base': INPUTS / 'Gauge' / 'radar_pixels_over_gauges' / 'radar_station_',
     'topo_file': INPUTS / 'topography' / 'umnsaa_pa000',
     'radar_sample_file': INPUTS / 'SydneyRadar' / '03_19971005_RAINRATE.nc',
     'feather_files_dir': INPUTS / 'Gauge' / 'scalling_ftr',
